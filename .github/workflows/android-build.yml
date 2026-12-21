@@ -3,9 +3,13 @@ name: Android ARM32 & ARM64 Build
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-android-arm:
@@ -147,3 +151,52 @@ jobs:
           name: LineGram-Debug-ARM-APKs
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Prepare Release Assets & Changelog
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#v}"
+          OUT_DIR="release_assets"
+          rm -rf "$OUT_DIR"
+          mkdir -p "$OUT_DIR"
+          RELEASE_DIR="app/build/outputs/apk/release"
+
+          cp "$(ls "$RELEASE_DIR"/*arm64-v8a*.apk | head -n 1)" "$OUT_DIR/LineGram-${TAG}-arm64-v8a.apk"
+          cp "$(ls "$RELEASE_DIR"/*armeabi-v7a*.apk | head -n 1)" "$OUT_DIR/LineGram-${TAG}-armeabi-v7a.apk"
+          cp "$(ls "$RELEASE_DIR"/*universal*.apk | head -n 1)" "$OUT_DIR/LineGram-${TAG}-universal-arm.apk"
+
+          (cd "$OUT_DIR" && sha256sum *.apk > SHA256SUMS.txt)
+          ls -lh "$OUT_DIR"
+          cat "$OUT_DIR/SHA256SUMS.txt"
+
+          NOTES_FILE="release_notes.md"
+          if [ -f CHANGELOG.md ]; then
+            awk -v ver="$VER" '
+              $0 ~ "^## \\[" ver "\\]" { flag=1; next }
+              flag && /^## \[/ { exit }
+              flag { print }
+            ' CHANGELOG.md > "$NOTES_FILE"
+          fi
+          if [ ! -s "$NOTES_FILE" ]; then
+            {
+              echo "## LineGram ${TAG}"
+              echo ""
+              echo "### Changes"
+              git log -n 15 --pretty=format:"- %s (%h)"
+            } > "$NOTES_FILE"
+          fi
+          echo "=== Release Notes ==="
+          cat "$NOTES_FILE"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: LineGram ${{ github.ref_name }}
+          body_path: release_notes.md
+          draft: false
+          prerelease: false
+          files: release_assets/*

@@ -164,8 +164,16 @@ class LineTdEngine(context: Context) {
     private fun applyPerformanceOptions() {
         val client = nativeClient ?: return
         client.send(TdApi.SetOption("use_storage_optimizer", TdApi.OptionValueBoolean(true)), null)
-        client.send(TdApi.SetOption("online", TdApi.OptionValueBoolean(true)), null)
+        client.send(TdApi.SetOption("online", TdApi.OptionValueBoolean(onlinePreferred)), null)
         client.send(TdApi.SetOption("ignore_inline_thumbnails", TdApi.OptionValueBoolean(false)), null)
+    }
+
+    @Volatile
+    private var onlinePreferred: Boolean = true
+
+    fun setOnlineOption(isOnline: Boolean) {
+        onlinePreferred = isOnline
+        nativeClient?.send(TdApi.SetOption("online", TdApi.OptionValueBoolean(isOnline)), null)
     }
 
     @Suppress("UNCHECKED_CAST")

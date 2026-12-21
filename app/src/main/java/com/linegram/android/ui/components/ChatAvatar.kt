@@ -1,12 +1,17 @@
 package com.linegram.android.ui.components
 
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -30,15 +35,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.linegram.android.core.media.MediaPipeline
 import com.linegram.android.ui.theme.AvatarPalette
+import com.linegram.android.ui.theme.OnlineGreen
 import kotlinx.coroutines.launch
 import org.drinkless.tdlib.TdApi
 
 /**
- * Progressive avatar component:
- * 1. Deterministic NEON-hashed gradient + initials fallback (instant, zero allocation)
- * 2. NEON-blurred TDLib Minithumbnail preview
- * 3. Sharp downsampled avatar photo from L1 RAM LRU cache
- * Automatically cancels pending off-screen downloads when scrolled out of the viewport.
+ * Progressive Telegram avatar with animated Online Status Dot and off-screen download cancellation.
  */
 @Composable
 fun ChatAvatar(
@@ -50,6 +52,7 @@ fun ChatAvatar(
     mediaPipeline: MediaPipeline,
     fileUpdateTick: Long,
     size: Dp = 48.dp,
+    isOnline: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val targetPx = with(LocalDensity.current) { size.roundToPx().coerceAtLeast(48) }
@@ -75,34 +78,50 @@ fun ChatAvatar(
         val isPending = photoFile?.local?.isDownloadingCompleted == false
         onDispose {
             if (fileId != null && isPending) {
-                scope.launch {
-                    mediaPipeline.cancelDownload(fileId)
-                }
+                scope.launch { mediaPipeline.cancelDownload(fileId) }
             }
         }
     }
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(colors.first, colors.second))),
-        contentAlignment = Alignment.Center
-    ) {
-        val current = bitmap
-        if (current != null && !current.isRecycled) {
-            Image(
-                bitmap = current.asImageBitmap(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Text(
-                text = initials,
-                color = Color.White,
-                fontSize = (size.value * 0.36f).sp,
-                fontWeight = FontWeight.Bold
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Brush.linearGradient(listOf(colors.first, colors.second))),
+            contentAlignment = Alignment.Center
+        ) {
+            val current = bitmap
+            if (current != null && !current.isRecycled) {
+                Image(
+                    bitmap = current.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Text(
+                    text = initials,
+                    color = Color.White,
+                    fontSize = (size.value * 0.36f).sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = isOnline,
+            enter = scaleIn(),
+            exit = scaleOut(),
+            modifier = Modifier.align(Alignment.BottomEnd)
+        ) {
+            val dotSize = (size.value * 0.27f).dp.coerceIn(10.dp, 14.dp)
+            Box(
+                modifier = Modifier
+                    .size(dotSize)
+                    .clip(CircleShape)
+                    .background(OnlineGreen)
+                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
             )
         }
     }
