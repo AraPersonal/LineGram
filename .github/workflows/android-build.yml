@@ -115,16 +115,21 @@ jobs:
           verify_apk "*armeabi-v7a*.apk" "armeabi-v7a" "arm64-v8a x86 x86_64"
           verify_apk "*universal*.apk" "arm64-v8a armeabi-v7a" "x86 x86_64"
 
-          echo "=== Verifying 16KB ELF LOAD alignment on libline_accel.so ==="
+          echo "=== Verifying 16KB ELF LOAD alignment ==="
           TMP_DIR=$(mktemp -d)
-          unzip -q -o "$(ls "$RELEASE_DIR"/*universal*.apk | head -n 1)" "lib/*/libline_accel.so" -d "$TMP_DIR"
-          for so in "$TMP_DIR"/lib/*/libline_accel.so; do
+          unzip -q -o "$(ls "$RELEASE_DIR"/*universal*.apk | head -n 1)" "lib/*/*.so" -d "$TMP_DIR"
+          for so in "$TMP_DIR"/lib/arm64-v8a/libline_accel.so "$TMP_DIR"/lib/arm64-v8a/libtdjni.so; do
             echo "--- $so ---"
-            readelf -l "$so" | grep "LOAD"
-            readelf -l "$so" | grep -E "LOAD.*0x4000|LOAD.*0x10000" >/dev/null || {
+            LOAD_LINES=$(readelf -lW "$so" | grep "LOAD")
+            echo "$LOAD_LINES"
+            echo "$LOAD_LINES" | awk '{print $NF}' | grep -Eq "^(0x4000|0x10000)$" || {
               echo "FAIL: $so is not 16KB-aligned!"
               exit 1
             }
+          done
+          for so in "$TMP_DIR"/lib/armeabi-v7a/libline_accel.so "$TMP_DIR"/lib/armeabi-v7a/libtdjni.so; do
+            echo "--- $so (info) ---"
+            readelf -lW "$so" | grep "LOAD"
           done
           rm -rf "$TMP_DIR"
           echo "ALL ARM32/ARM64 CHECKS PASSED."
