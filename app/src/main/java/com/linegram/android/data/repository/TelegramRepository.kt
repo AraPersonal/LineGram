@@ -158,9 +158,10 @@ class TelegramRepository(
                 val updatedFile = update.file
                 var touchedChat = false
                 chatsMap.values.forEach { chat ->
-                    val small = chat.photo?.small
-                    if (small != null && small.id == updatedFile.id) {
-                        chat.photo.small = updatedFile
+                    val photo = chat.photo
+                    val small = photo?.small
+                    if (photo != null && small != null && small.id == updatedFile.id) {
+                        photo.small = updatedFile
                         touchedChat = true
                     }
                 }
@@ -229,17 +230,20 @@ class TelegramRepository(
             _searchResults.value = null
             return
         }
-        val result = runCatching {
+        val result: List<ChatListItem> = try {
             val chats = engine.send(TdApi.SearchChats(clean, null, 30))
-            val items = chats.chatIds.mapNotNull { id ->
+            val items = mutableListOf<ChatListItem>()
+            for (id in chats.chatIds) {
                 val chat = chatsMap[id] ?: runCatching { engine.send(TdApi.GetChat(id)) }.getOrNull()
-                chat?.let {
-                    chatsMap[it.id] = it
-                    toChatListItem(it, positionForCurrentList(it))
+                if (chat != null) {
+                    chatsMap[chat.id] = chat
+                    items.add(toChatListItem(chat, positionForCurrentList(chat)))
                 }
             }
             items
-        }.getOrElse { emptyList() }
+        } catch (_: Throwable) {
+            emptyList()
+        }
         _searchResults.value = result
     }
 
@@ -266,11 +270,11 @@ class TelegramRepository(
         runCatching {
             val history = engine.send(
                 TdApi.GetChatHistory(
-                    chatId = chatId,
-                    fromMessageId = fromMessageId,
-                    offset = 0,
-                    limit = limit,
-                    onlyLocal = false
+                    chatId,
+                    fromMessageId,
+                    0,
+                    limit,
+                    false
                 )
             )
             val chatMsgs = messagesByChat.getOrPut(chatId) { ConcurrentHashMap() }
