@@ -1,0 +1,5 @@
+# Copy this file to local.properties (which is gitignored) and fill in your credentials
+# from https://my.telegram.org -> API development tools.
+# Leave as 0 / empty to configure credentials directly inside the app on first launch.
+TELEGRAM_API_ID=0
+TELEGRAM_API_HASH=

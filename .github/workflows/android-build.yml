@@ -1,0 +1,144 @@
+name: Android ARM32 & ARM64 Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android-arm:
+    name: Build & Verify ARM32/ARM64 APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Ensure Android NDK 27.2.12479018 & CMake 3.22.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          yes | "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Set up Gradle 8.11.1
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Prepare CI release signing keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${KEYSTORE_BASE64:-}" ]; then
+            keytool -genkeypair -v \
+              -keystore "${RUNNER_TEMP}/ci-release.jks" \
+              -alias linegram \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -storepass linegram-ci \
+              -keypass linegram-ci \
+              -dname "CN=LineGram CI, O=LineGram, C=US"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/ci-release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASSWORD=linegram-ci" >> "$GITHUB_ENV"
+            echo "KEY_ALIAS=linegram" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=linegram-ci" >> "$GITHUB_ENV"
+          else
+            echo "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.jks"
+            echo "KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "$GITHUB_ENV"
+          fi
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Build Debug & Release ARM32/ARM64 APKs
+        run: gradle assembleDebug assembleRelease --stacktrace
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+
+      - name: Verify ARM32/ARM64 APKs & 16KB ELF Alignment
+        shell: bash
+        run: |
+          set -euo pipefail
+          RELEASE_DIR="app/build/outputs/apk/release"
+          ls -lh "$RELEASE_DIR"
+
+          verify_apk() {
+            local pattern="$1"
+            local expected_abis="$2"
+            local forbidden_abis="$3"
+            local apk
+            apk=$(ls "$RELEASE_DIR"/$pattern 2>/dev/null | head -n 1)
+            if [ -z "$apk" ]; then
+              echo "ERROR: Missing APK matching $pattern"
+              exit 1
+            fi
+            echo "=== Checking $apk ==="
+            local contents
+            contents=$(unzip -l "$apk")
+            for abi in $expected_abis; do
+              echo "$contents" | grep -q "lib/${abi}/libtdjni.so" || { echo "FAIL: missing lib/${abi}/libtdjni.so"; exit 1; }
+              echo "$contents" | grep -q "lib/${abi}/libline_accel.so" || { echo "FAIL: missing lib/${abi}/libline_accel.so"; exit 1; }
+              echo "  OK: $abi contains libtdjni.so & libline_accel.so"
+            done
+            for abi in $forbidden_abis; do
+              if echo "$contents" | grep -q "lib/${abi}/"; then
+                echo "FAIL: forbidden ABI $abi found in $apk"
+                exit 1
+              fi
+            done
+            echo "  OK: no forbidden ABIs present"
+          }
+
+          verify_apk "*arm64-v8a*.apk" "arm64-v8a" "armeabi-v7a x86 x86_64"
+          verify_apk "*armeabi-v7a*.apk" "armeabi-v7a" "arm64-v8a x86 x86_64"
+          verify_apk "*universal*.apk" "arm64-v8a armeabi-v7a" "x86 x86_64"
+
+          echo "=== Verifying 16KB ELF LOAD alignment on libline_accel.so ==="
+          TMP_DIR=$(mktemp -d)
+          unzip -q -o "$(ls "$RELEASE_DIR"/*universal*.apk | head -n 1)" "lib/*/libline_accel.so" -d "$TMP_DIR"
+          for so in "$TMP_DIR"/lib/*/libline_accel.so; do
+            echo "--- $so ---"
+            readelf -l "$so" | grep "LOAD"
+            readelf -l "$so" | grep -E "LOAD.*0x4000|LOAD.*0x10000" >/dev/null || {
+              echo "FAIL: $so is not 16KB-aligned!"
+              exit 1
+            }
+          done
+          rm -rf "$TMP_DIR"
+          echo "ALL ARM32/ARM64 CHECKS PASSED."
+
+      - name: Upload Release ARM APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: LineGram-Release-ARM-APKs
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload Debug ARM APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: LineGram-Debug-ARM-APKs
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

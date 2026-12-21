@@ -1,0 +1,19 @@
+# LineGram Baseline Profile for ART AOT compilation (ARM32 & ARM64)
+HSPLcom/linegram/android/LineGramApp;->**(**)**
+HSPLcom/linegram/android/MainActivity;->**(**)**
+HSPLcom/linegram/android/MainViewModel;->**(**)**
+HSPLcom/linegram/android/nativeaccel/NativeAccel;->**(**)**
+HSPLcom/linegram/android/core/tdlib/LineTdEngine;->**(**)**
+HSPLcom/linegram/android/core/cache/BitmapLruCache;->**(**)**
+HSPLcom/linegram/android/core/media/MediaPipeline;->**(**)**
+HSPLcom/linegram/android/core/threading/LineDispatchers;->**(**)**
+HSPLcom/linegram/android/data/repository/TelegramRepository;->**(**)**
+HSPLcom/linegram/android/ui/screens/ChatListScreenKt;->**(**)**
+HSPLcom/linegram/android/ui/screens/ChatDetailScreenKt;->**(**)**
+HSPLcom/linegram/android/ui/components/ChatAvatarKt;->**(**)**
+HSPLorg/drinkless/tdlib/Client;->**(**)**
+Lorg/drinkless/tdlib/TdApi$Update;
+Lorg/drinkless/tdlib/TdApi$Chat;
+Lorg/drinkless/tdlib/TdApi$Message;
+Lorg/drinkless/tdlib/TdApi$MessageText;
+Lorg/drinkless/tdlib/TdApi$MessagePhoto;

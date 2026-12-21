@@ -1,0 +1,36 @@
+package com.linegram.android
+
+import android.app.Application
+import com.linegram.android.core.cache.BitmapLruCache
+import com.linegram.android.core.config.ApiCredentialsStore
+import com.linegram.android.core.lazy.LazyModules
+import com.linegram.android.core.media.MediaPipeline
+import com.linegram.android.core.tdlib.LineTdEngine
+import com.linegram.android.data.repository.TelegramRepository
+import com.linegram.android.nativeaccel.NativeAccel
+
+class AppContainer(app: Application) {
+    val credentialsStore = ApiCredentialsStore(app)
+    val bitmapCache = BitmapLruCache()
+    val tdEngine = LineTdEngine(app)
+    val mediaPipeline = MediaPipeline(tdEngine, bitmapCache, credentialsStore)
+    val lazyModules = LazyModules(app)
+    val repository = TelegramRepository(tdEngine, mediaPipeline)
+
+    init {
+        // Warm up native NEON library reference early without blocking UI startup.
+        NativeAccel.isNativeLoaded
+    }
+}
+
+class LineGramApp : Application() {
+    val container: AppContainer by lazy { AppContainer(this) }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        container.bitmapCache.trim(level)
+        if (level >= TRIM_MEMORY_BACKGROUND) {
+            container.lazyModules.releaseAll()
+        }
+    }
+}
