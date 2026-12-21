@@ -145,16 +145,19 @@ android {
         compose = true
         buildConfig = true
     }
+}
 
-    // Assign deterministic versionCode offsets per ABI split (armeabi-v7a: +1, arm64-v8a: +2, universal: +0).
-    val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)
-    applicationVariants.all {
-        val variant = this
+// Assign deterministic versionCode offsets per ABI split (armeabi-v7a: +1, arm64-v8a: +2, universal: base).
+val abiCodes = mapOf("armeabi-v7a" to 1, "arm64-v8a" to 2)
+androidComponents {
+    onVariants { variant ->
         variant.outputs.forEach { output ->
-            val apkOutput = output as com.android.build.gradle.internal.api.BaseVariantOutputImpl
-            val abiName = apkOutput.getFilter(com.android.build.OutputFile.ABI)
+            val abiName = output.filters
+                .find { it.filterType == com.android.build.api.variant.FilterConfiguration.FilterType.ABI }
+                ?.identifier
+            val baseCode = output.versionCode.orNull ?: 1
             if (abiName != null) {
-                apkOutput.versionCodeOverride = variant.versionCode * 10 + (abiCodes[abiName] ?: 0)
+                output.versionCode.set(baseCode * 10 + (abiCodes[abiName] ?: 0))
             }
         }
     }
